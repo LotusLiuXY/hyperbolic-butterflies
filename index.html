@@ -1,0 +1,924 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>双曲圆极限 · 分形蝴蝶 Circle Limit Butterflies</title>
+<style>
+:root{--bg:#0b0b0e;--panel:#14141b;--line:#2a2a36;--txt:#cfcfda;--dim:#8b8b9a;--acc:#e0a33c}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);
+  font:13px/1.5 "PingFang SC","Hiragino Sans GB","Microsoft Yahei",sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0 324px 0 0;display:flex;align-items:center;justify-content:center}
+#cv{display:block}
+#panel{position:fixed;top:0;right:0;bottom:0;width:324px;background:var(--panel);
+  border-left:1px solid var(--line);overflow-y:auto;padding:8px 12px 60px;z-index:500}
+#panel::-webkit-scrollbar{width:8px}
+#panel::-webkit-scrollbar-thumb{background:#33333f;border-radius:4px}
+h1{font-size:14px;color:var(--acc);margin:10px 0 2px}
+.sub{color:var(--dim);font-size:11px;margin:0 0 8px}
+.group{border:1px solid var(--line);border-radius:8px;margin:10px 0;overflow:hidden}
+.group>h3{margin:0;padding:7px 10px;background:#1b1b24;font-size:12px;color:var(--acc);
+  cursor:pointer;user-select:none}
+.group>h3::before{content:"▾ ";color:var(--dim)}
+.group.closed>h3::before{content:"▸ "}
+.group.closed>.body{display:none}
+.body{padding:6px 10px 10px}
+.row{display:flex;align-items:center;gap:8px;margin:5px 0}
+.row label{flex:0 0 88px;color:var(--dim);font-size:12px}
+.row input[type=range]{flex:1;accent-color:var(--acc);height:18px}
+.row .val{flex:0 0 52px;text-align:right;font-size:11px;color:var(--txt);font-variant-numeric:tabular-nums}
+.row select,.row input[type=color]{flex:1;background:#0e0e14;color:var(--txt);
+  border:1px solid var(--line);border-radius:5px;padding:3px 6px}
+.row input[type=color]{padding:1px;height:26px}
+.btn{background:#23232e;color:var(--txt);border:1px solid var(--line);border-radius:5px;
+  padding:4px 10px;cursor:pointer;font-size:12px;margin:3px 4px 3px 0}
+.btn:hover{background:#2e2e3c}
+.stoprow{display:flex;align-items:center;gap:6px;margin:3px 0}
+.stoprow input[type=range]{flex:1;accent-color:var(--acc)}
+.stoprow .idx{flex:0 0 20px;color:var(--dim);font-size:11px}
+.stoprow input[type=color]{width:34px;height:24px;padding:1px;border:1px solid var(--line);
+  border-radius:4px;background:#0e0e14}
+#wcv{background:#0e0e14;border:1px solid var(--line);border-radius:8px;cursor:crosshair;touch-action:none}
+.nodemeta{font-size:11px;color:var(--dim);margin:4px 0}
+.footnote{color:var(--dim);font-size:10.5px;margin-top:8px}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv"></canvas></div>
+<aside id="panel">
+  <h1>双曲圆极限 · 分形蝴蝶</h1>
+  <p class="sub">Escher「Butterflies」· Poincaré 圆盘 {p,q} 对称群 · 沿双曲测地线排布</p>
+</aside>
+
+<script>
+"use strict";
+/* ========================================================================
+   完整参数配置（config 对象，集中传参，命名统一）
+   ===================================================================== */
+const DEFAULT_NODES = [
+  /* 右前翅 forewing 0-7（修长，翅尖外上方） */
+  {x:0.03, y:-0.10, tangent:1.0},
+  {x:0.28, y:-0.55, tangent:1.0},
+  {x:0.60, y:-0.95, tangent:1.0},
+  {x:0.95, y:-1.15, tangent:1.0},
+  {x:1.12, y:-0.70, tangent:1.0},
+  {x:0.92, y:-0.30, tangent:1.0},
+  {x:0.52, y:-0.12, tangent:1.0},
+  {x:0.08, y:-0.04, tangent:1.0},
+  /* 右后翅 hindwing 8-15（圆润，贴身） */
+  {x:0.06, y:0.04,  tangent:1.0},
+  {x:0.42, y:0.10,  tangent:1.0},
+  {x:0.72, y:0.32,  tangent:1.0},
+  {x:0.80, y:0.62,  tangent:1.0},
+  {x:0.58, y:0.86,  tangent:1.0},
+  {x:0.30, y:0.78,  tangent:1.0},
+  {x:0.14, y:0.50,  tangent:1.0},
+  {x:0.05, y:0.20,  tangent:1.0},
+];
+
+const SCHEMES = {
+  escher:{name:"埃舍尔原版", stops:[
+    {t:0.00,color:"#f6ecd2",alpha:1.00},
+    {t:0.28,color:"#e2a83e",alpha:1.00},
+    {t:0.52,color:"#b23a24",alpha:0.96},
+    {t:0.76,color:"#6d7050",alpha:0.95},
+    {t:1.00,color:"#4f7396",alpha:0.92}]},
+  aurora:{name:"极光", stops:[
+    {t:0.00,color:"#eafff4",alpha:1.00},
+    {t:0.25,color:"#57d9a3",alpha:0.97},
+    {t:0.50,color:"#2b7fd4",alpha:0.95},
+    {t:0.75,color:"#5a3fa0",alpha:0.92},
+    {t:1.00,color:"#131a3a",alpha:0.90}]},
+  sunset:{name:"落日", stops:[
+    {t:0.00,color:"#fff3c4",alpha:1.00},
+    {t:0.25,color:"#ffb03a",alpha:1.00},
+    {t:0.50,color:"#f2603c",alpha:0.97},
+    {t:0.75,color:"#a02c4e",alpha:0.94},
+    {t:1.00,color:"#3c1140",alpha:0.92}]},
+  ivory:{name:"牙白浮雕", stops:[
+    {t:0.00,color:"#fdf8ea",alpha:1.00},
+    {t:0.30,color:"#e8ddc0",alpha:0.98},
+    {t:0.60,color:"#c9b892",alpha:0.95},
+    {t:0.85,color:"#8f7f5e",alpha:0.92},
+    {t:1.00,color:"#4a4030",alpha:0.90}]},
+  ocean:{name:"深海", stops:[
+    {t:0.00,color:"#e6f7ff",alpha:1.00},
+    {t:0.25,color:"#7fd4e8",alpha:0.97},
+    {t:0.50,color:"#2e6fb0",alpha:0.95},
+    {t:0.75,color:"#27356e",alpha:0.93},
+    {t:1.00,color:"#0c1026",alpha:0.90}]},
+};
+
+const config = {
+  scene: {
+    count: 56,             // 蝴蝶数量（取距圆心最近的 N 个镶嵌位）
+    p: 7,                  // {p,q} 对称群：多边形边数
+    q: 3,                  // {p,q} 对称群：每顶点汇聚数
+    depth: 7,              // 镶嵌迭代深度
+    rotation: 0,           // 整体旋转角度（度）
+    boundaryRadius: 1.0,   // 圆极限边界（曲率）半径系数
+    geodesics: true,       // 显示双曲测地线网格
+    bg: "#0b0b0e",
+  },
+  screen: {
+    shape: "rect",         // 屏幕形状 rect=矩形（可调尺寸） | disk=圆盘（圆极限）
+    rectW: 92,             // 矩形屏幕宽度（占舞台百分比）
+    rectH: 86,             // 矩形屏幕高度（占舞台百分比）
+  },
+  butterfly: {
+    scale: 34,             // 大小基准（px；运行时自动 ≥ 屏幕短边 2% 且 ≥34px）
+    shrink: 0.45,          // 双曲透视收缩（0=等大，1=完全共形收缩）
+    spread: 16,            // 翅膀展开角度（度）
+    angle: 0,              // 附加姿态角（度）
+    mirror: false,         // 整体镜像翻转
+    altMirror: true,       // 相邻个体交替镜像
+    layerOrder: "foreOverHind", // 层叠顺序 foreOverHind | hindOverFore
+    overlapGuard: true,    // 防重叠：按镶嵌胞腔尺寸自动限幅
+    opacity: 1.0,          // 整体不透明度
+    z: 1000,               // 层级（蝴蝶层置于顶层）
+  },
+  wing: {
+    scale: 1.0,            // 翅膀相对整体缩放
+    nodes: DEFAULT_NODES.map(n => ({...n})), // wing.nodes[i].x/y/tangent，共 16 节点
+  },
+  vein:   { show:true, width:1.1, opacity:0.50 },   // 脉络：显隐/粗细/透明度
+  texture:{ density:0.50, spot:0.045 },             // 纹理密度 / 斑点大小
+  light:  { angle:315, strength:0.35 },             // 光影角度（度）/ 强度
+  stroke: { width:1.4, color:"#241a10" },           // 边缘描边宽度/颜色
+  color: {
+    scheme: "escher",
+    stops: SCHEMES.escher.stops.map(s => ({...s})), // 多段渐变色标（≥4）
+    backHueShift: -22,     // 翅膀正面/反面（后翅）色相差
+    backBright: 0.88,      // 反面明度系数
+    variation: 0.35,       // 个体色彩差异
+  },
+  flight: {
+    enabled: true,
+    speed: 1.0,            // 飞行速度倍率
+    displacement: 6,       // 位移范围（px）
+    opacity: 0.18,         // 透明度波动幅度
+    flapAmp: 0.30,         // 扇翅幅度
+    loopDuration: 12,      // 循环动画时长（s）
+    spin: false,           // 整体缓慢旋转
+    spawn: 1.6,            // 出现节奏（总错峰秒数）
+  },
+  life: {
+    enabled: true,         // 生命周期动态：出现—滞留—隐退—重生
+    cycle: 14,             // 单只完整周期（s）
+    fadeIn: 2.0,           // 淡入时长（s）
+    fadeOut: 2.5,          // 隐退时长（s）
+    wander: 12,            // 重生位置游移幅度（px）
+  },
+};
+
+/* ============================ 数学工具 ============================ */
+const TAU = Math.PI * 2;
+const rad = d => d * Math.PI / 180;
+const clamp = (v,a,b) => v<a?a:(v>b?b:v);
+const clamp01 = v => clamp(v,0,1);
+const sstep = (a,b,x) => { x=clamp01((x-a)/(b-a)); return x*x*(3-2*x); };
+const prand = s => { const x = Math.sin(s*127.1+311.7)*43758.5453; return x - Math.floor(x); };
+
+function hexRgb(h){
+  h = h.replace("#","");
+  if(h.length===3) h = h.split("").map(c=>c+c).join("");
+  return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)];
+}
+const rgbStr = (rgb,a) => `rgba(${rgb[0]|0},${rgb[1]|0},${rgb[2]|0},${clamp01(a)})`;
+function mixRgb(a,b,f){ return [a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f, a[2]+(b[2]-a[2])*f]; }
+function shadeHex(hex,f){ // f>0 提亮, f<0 压暗
+  const c = hexRgb(hex);
+  return f>=0 ? mixRgb(c,[255,255,255],f) : mixRgb(c,[0,0,0],-f);
+}
+function rgb2hsl(c){
+  const r=c[0]/255,g=c[1]/255,b=c[2]/255;
+  const mx=Math.max(r,g,b),mn=Math.min(r,g,b); let h=0,s=0; const l=(mx+mn)/2;
+  if(mx!==mn){ const d=mx-mn; s=l>0.5? d/(2-mx-mn): d/(mx+mn);
+    if(mx===r) h=(g-b)/d+(g<b?6:0); else if(mx===g) h=(b-r)/d+2; else h=(r-g)/d+4; h/=6; }
+  return [h,s,l];
+}
+function hsl2rgb(h,s,l){
+  if(s===0){ const v=l*255; return [v,v,v]; }
+  const q=l<0.5? l*(1+s) : l+s-l*s, p=2*l-q;
+  const f=t=>{ t=((t%1)+1)%1;
+    if(t<1/6) return p+(q-p)*6*t; if(t<1/2) return q;
+    if(t<2/3) return p+(q-p)*(2/3-t)*6; return p; };
+  return [f(h+1/3)*255, f(h)*255, f(h-1/3)*255];
+}
+function hueShiftHex(hex,deg){
+  if(!deg) return hexRgb(hex);
+  const c = rgb2hsl(hexRgb(hex));
+  c[0] = ((c[0]+deg/360)%1+1)%1;
+  return hsl2rgb(c[0],c[1],c[2]);
+}
+
+/* -------- Poincaré 圆盘：Möbius 等距（2×2 复矩阵 [a,b,c,d]） -------- */
+const cmul=(a,b)=>[a[0]*b[0]-a[1]*b[1], a[0]*b[1]+a[1]*b[0]];
+const cadd=(a,b)=>[a[0]+b[0], a[1]+b[1]];
+const cconj=a=>[a[0],-a[1]];
+function mm(A,B){
+  return [
+    cadd(cmul(A[0],B[0]), cmul(A[1],B[2])),
+    cadd(cmul(A[0],B[1]), cmul(A[1],B[3])),
+    cadd(cmul(A[2],B[0]), cmul(A[3],B[2])),
+    cadd(cmul(A[2],B[1]), cmul(A[3],B[3])),
+  ];
+}
+function applyM(M,z){
+  const n=cadd(cmul(M[0],z),M[1]), d=cadd(cmul(M[2],z),M[3]);
+  const dn=d[0]*d[0]+d[1]*d[1];
+  return [(n[0]*d[0]+n[1]*d[1])/dn, (n[1]*d[0]-n[0]*d[1])/dn]; // 复数除法
+}
+function phiM(c){ return [[1,0], c, cconj(c), [1,0]]; }       // z → (z+c)/(c̄z+1)
+function rotationM(th){                                        // z → e^{iθ}z
+  return [[Math.cos(th),Math.sin(th)],[0,0],[0,0],[1,0]];
+}
+function rotAboutM(c,th){
+  return mm(mm(phiM(c), rotationM(th)), phiM([-c[0],-c[1]]));
+}
+function halfTurnM(m){ // 关于双曲点 m 的 π 旋转
+  return mm(mm(phiM(m), rotationM(Math.PI)), phiM([-m[0],-m[1]]));
+}
+function toHyp(z){ const r2=z[0]*z[0]+z[1]*z[1], d=1-r2; return [2*z[0]/d, 2*z[1]/d, (1+r2)/d]; }
+function hmid(a,b){ // 双曲测地线中点
+  const A=toHyp(a),B=toHyp(b);
+  let X=A[0]+B[0], Y=A[1]+B[1], Z=A[2]+B[2];
+  const n=Math.sqrt(Z*Z-X*X-Y*Y);
+  X/=n; Y/=n; Z/=n;
+  return [X/(Z+1), Y/(Z+1)];
+}
+/* 过 a,b 且与单位圆正交的圆（测地线） */
+function orthCircle(a,b){
+  const c1=(a[0]*a[0]+a[1]*a[1]+1)/2, c2=(b[0]*b[0]+b[1]*b[1]+1)/2;
+  const det=a[0]*b[1]-a[1]*b[0];
+  if(Math.abs(det)<1e-9) return null; // 退化为过原点直线
+  const ox=(c1*b[1]-a[1]*c2)/det, oy=(a[0]*c2-c1*b[0])/det;
+  const r2=ox*ox+oy*oy-1;
+  if(r2<=1e-9) return null;
+  return {o:[ox,oy], r:Math.sqrt(r2)};
+}
+
+/* -------- {p,q} 正则镶嵌：BFS 生成多边形 copies --------
+   导航生成子：关于当前多边形第 k 条边中点的 π 旋转恒将该多边形
+   映射为共享该边的邻接多边形（边邻接图连通 ⇒ 可遍历整个镶嵌）。 */
+function buildTiling(p,q,depth){
+  while((p-2)*(q-2)<=4) q++;                 // 保证双曲情形
+  const R = Math.acosh((1/Math.tan(Math.PI/p))*(1/Math.tan(Math.PI/q)));
+  const rEu = Math.tanh(R/2);                // 双曲半径 → 庞加莱圆盘欧氏半径
+  const fa = TAU/p;
+  const baseV = [];
+  const baseMid = [];
+  for(let k=0;k<p;k++){
+    baseV.push([rEu*Math.cos(fa*k), rEu*Math.sin(fa*k)]);
+  }
+  for(let k=0;k<p;k++) baseMid.push(hmid(baseV[k], baseV[(k+1)%p]));
+
+  const polys = [{M:rotationM(0), c:[0,0], depth:0, r:0, bf:false}];
+  const seen = new Set(["0_0"]);
+  const queue = [polys[0]];
+  const MAX = 1600;
+  while(queue.length && polys.length<MAX){
+    const P = queue.shift();
+    if(P.depth >= depth) continue;
+    // 同胞腔内的 p 重旋转
+    for(let k=0;k<p;k++){
+      const M = mm(P.M, rotationM(fa));
+      const c = applyM(M,[0,0]);
+      const key = Math.round(c[0]*240)+"_"+Math.round(c[1]*240);
+      if(!seen.has(key)){
+        seen.add(key);
+        const np={M, c, depth:P.depth+1, r:Math.hypot(c[0],c[1]), bf:false};
+        polys.push(np); queue.push(np);
+      }
+      // 跨第 k 条边到邻接胞腔
+      const mW = applyM(P.M, baseMid[k]);
+      const M2 = mm(halfTurnM(mW), P.M);
+      const c2 = applyM(M2,[0,0]);
+      const r2 = Math.hypot(c2[0],c2[1]);
+      if(r2>0.995) continue;
+      const key2 = Math.round(c2[0]*240)+"_"+Math.round(c2[1]*240);
+      if(seen.has(key2)) continue;
+      seen.add(key2);
+      const np2={M:M2, c:c2, depth:P.depth+1, r:r2, bf:false};
+      polys.push(np2); queue.push(np2);
+    }
+  }
+  return {p,q,R,baseV,polys,rinTan: Math.tanh(Math.acosh(Math.cos(Math.PI/p)/Math.sin(Math.PI/q))/2)};
+}
+
+/* ============================ 渲染 ============================ */
+const stage = (typeof document!=="undefined") ? document.getElementById("stage") : null;
+const cv    = (typeof document!=="undefined") ? document.getElementById("cv") : null;
+let ctx = cv ? cv.getContext("2d") : null;
+
+let tiling = null, geoPath = null;
+let W=0, H=0, diskR=300, cx0=0, cy0=0, dpr=1;
+let startT = -1;
+
+function rebuildTiling(){
+  tiling = buildTiling(config.scene.p, config.scene.q, config.scene.depth);
+  const asc = [...tiling.polys].sort((a,b)=>a.r-b.r);
+  const n = Math.min(config.scene.count, asc.length);
+  tiling.polys.forEach(P=>P.bf=false);
+  for(let i=0;i<n;i++){ asc[i].bf = true; asc[i].idx = i; }
+  tiling.total = n;
+  geoPath = buildGeoPath(tiling.polys, tiling.baseV);
+}
+
+function buildGeoPath(polys, baseV){
+  const seen=new Set(); const path=new Path2D();
+  const qz = v => Math.round(v*1000);
+  for(const P of polys){
+    for(let k=0;k<baseV.length;k++){
+      const a=applyM(P.M, baseV[k]), b=applyM(P.M, baseV[(k+1)%baseV.length]);
+      let key=[qz(a[0]),qz(a[1]),qz(b[0]),qz(b[1])].join(",");
+      if(qz(a[0])>qz(b[0]) || (qz(a[0])===qz(b[0]) && qz(a[1])>qz(b[1])))
+        key=[qz(b[0]),qz(b[1]),qz(a[0]),qz(a[1])].join(",");
+      if(seen.has(key)) continue; seen.add(key);
+      const c=orthCircle(a,b);
+      if(!c){ path.moveTo(a[0],a[1]); path.lineTo(b[0],b[1]); continue; }
+      const ta=Math.atan2(a[1]-c.o[1],a[0]-c.o[0]);
+      const tb=Math.atan2(b[1]-c.o[1],b[0]-c.o[0]);
+      const m=hmid(a,b);
+      const tm=Math.atan2(m[1]-c.o[1],m[0]-c.o[0]);
+      const nrm=x=>((x%TAU)+TAU)%TAU;
+      const ccw = nrm(tm-ta) < nrm(tb-ta);
+      path.arc(c.o[0],c.o[1],c.r,ta,tb,ccw);
+    }
+  }
+  return path;
+}
+
+function smoothPath(pts, ts){
+  const p=new Path2D(); const n=pts.length;
+  p.moveTo(pts[0][0],pts[0][1]);
+  for(let i=0;i<n;i++){
+    const p0=pts[(i-1+n)%n], p1=pts[i], p2=pts[(i+1)%n], p3=pts[(i+2)%n];
+    const t1=(ts[i]??1)/6, t2=(ts[(i+1)%n]??1)/6;
+    p.bezierCurveTo(
+      p1[0]+(p2[0]-p0[0])*t1, p1[1]+(p2[1]-p0[1])*t1,
+      p2[0]-(p3[0]-p1[0])*t2, p2[1]-(p3[1]-p1[1])*t2,
+      p2[0],p2[1]);
+  }
+  p.closePath();
+  return p;
+}
+
+function wingGradient(g, isBack, shade){
+  const gr=g.createLinearGradient(0.05,-1.05,0.85,0.9);
+  for(const st of config.color.stops){
+    let rgb=hexRgb(st.color);
+    if(isBack){
+      rgb=hueShiftHex(st.color, config.color.backHueShift);
+      rgb=shadeHex("#"+[rgb[0],rgb[1],rgb[2]].map(v=>((v|0)+256).toString(16).slice(-2)).join(""), -(1-config.color.backBright));
+    }
+    rgb=shadeHex("#"+[rgb[0],rgb[1],rgb[2]].map(v=>((v|0)+256).toString(16).slice(-2)).join(""), shade);
+    gr.addColorStop(clamp01(st.t), rgbStr(rgb, st.alpha));
+  }
+  return gr;
+}
+
+function wingPts(base, pivot, phi, side){
+  const pts=[], ts=[];
+  const c=Math.cos(phi), s=Math.sin(phi);
+  for(let i=base;i<base+8;i++){
+    const nd=config.wing.nodes[i];
+    const x=nd.x*side, y=nd.y;
+    const dx=x-pivot[0], dy=y-pivot[1];
+    pts.push([pivot[0]+dx*c-dy*s, pivot[1]+dx*s+dy*c]);
+    ts.push(nd.tangent);
+  }
+  return {pts, ts};
+}
+
+function paintWing(g, base, pivot, phi, side, kind, shade, px2local, curRot){
+  const {pts, ts} = wingPts(base, pivot, phi, side);
+  const path = smoothPath(pts, ts);
+  const isBack = (kind==="hind");
+  g.fillStyle = wingGradient(g, isBack, shade);
+  g.fill(path);
+
+  g.save(); g.clip(path);
+  /* 脉络 */
+  if(config.vein.show && config.vein.opacity>0.01){
+    g.strokeStyle = rgbStr(hexRgb("#2a1d10"), config.vein.opacity);
+    g.lineWidth = Math.max(0.3/px2local/1e6, config.vein.width*px2local);
+    g.lineCap = "round";
+    const vi = kind==="fore" ? [1,2,3,4,5] : [9,10,11,12,13];
+    for(const j of vi){
+      const nd=config.wing.nodes[j];
+      const tx=nd.x*side, ty=nd.y;
+      const mx=(pivot[0]+tx)/2 - (ty-pivot[1])*0.12, my=(pivot[1]+ty)/2 + (tx-pivot[0])*0.12;
+      g.beginPath(); g.moveTo(pivot[0],pivot[1]);
+      g.quadraticCurveTo(mx,my,tx,ty); g.stroke();
+    }
+    const link = kind==="fore" ? [1,2,3,4] : [9,10,11,12];
+    g.lineWidth = Math.max(0.2, config.vein.width*0.6*px2local);
+    for(let i=0;i<link.length-1;i++){
+      const a=config.wing.nodes[link[i]], b=config.wing.nodes[link[i+1]];
+      g.beginPath();
+      g.moveTo(a.x*side,a.y);
+      g.quadraticCurveTo((a.x+b.x)/2*side+0.04,(a.y+b.y)/2+0.04, b.x*side,b.y);
+      g.stroke();
+    }
+  }
+  /* 纹理斑点 */
+  const dn=config.texture.density;
+  if(dn>0.02 && config.texture.spot>0.001){
+    const vi = kind==="fore" ? [2,3,4] : [10,11,12];
+    g.fillStyle = rgbStr(hexRgb(config.color.stops[Math.min(3,config.color.stops.length-1)].color), 0.5);
+    for(const j of vi){
+      const nd=config.wing.nodes[j];
+      const tx=nd.x*side, ty=nd.y;
+      const n=Math.round(dn*4);
+      for(let k=0;k<n;k++){
+        const f=0.3+0.17*k + (prand(j*13.7+k*3.1+side)-0.5)*0.08;
+        const px=pivot[0]+(tx-pivot[0])*f + (prand(j*7.9+k+side*2)-0.5)*0.1;
+        const py=pivot[1]+(ty-pivot[1])*f + (prand(j*5.3+k*2.7)-0.5)*0.1;
+        g.beginPath();
+        g.arc(px,py, config.texture.spot*(1-f*0.45), 0, TAU);
+        g.fill();
+      }
+    }
+  }
+  /* 光影（世界角补偿姿态旋转） */
+  const st=config.light.strength;
+  if(st>0.01){
+    const la=rad(config.light.angle)-curRot;
+    const lx=Math.cos(la)*1.3, ly=Math.sin(la)*1.3;
+    const lg=g.createLinearGradient(-lx,-ly,lx,ly);
+    lg.addColorStop(0,`rgba(255,255,240,${0.55*st})`);
+    lg.addColorStop(0.5,"rgba(0,0,0,0)");
+    lg.addColorStop(1,`rgba(8,4,0,${0.6*st})`);
+    g.fillStyle=lg; g.fillRect(-1.6,-1.6,3.2,3.2);
+  }
+  g.restore();
+  /* 边缘描边 */
+  if(config.stroke.width>0.05){
+    g.lineWidth=config.stroke.width*px2local;
+    g.strokeStyle=rgbStr(hexRgb(config.stroke.color),0.85);
+    g.stroke(path);
+  }
+}
+
+function paintBody(g, px2local){
+  const dark="#241a12";
+  /* 腹部（身小，纤细） */
+  g.fillStyle="#2e2216";
+  g.beginPath(); g.ellipse(0,0.32,0.085,0.30,0,0,TAU); g.fill();
+  /* 胸 */
+  g.fillStyle="#33261a";
+  g.beginPath(); g.ellipse(0,0.02,0.115,0.17,0,0,TAU); g.fill();
+  /* 触角 */
+  g.strokeStyle=dark; g.lineWidth=Math.max(0.6, 1.8*px2local); g.lineCap="round";
+  for(const s of [1,-1]){
+    g.beginPath(); g.moveTo(0.06*s,-0.28);
+    g.quadraticCurveTo(0.24*s,-0.52,0.36*s,-0.68); g.stroke();
+    g.fillStyle=dark;
+    g.beginPath(); g.arc(0.36*s,-0.68,0.030,0,TAU); g.fill();
+  }
+  /* 头（头大，无眼睛） */
+  g.fillStyle="#241a12";
+  g.beginPath(); g.arc(0,-0.20,0.145,0,TAU); g.fill();
+  g.fillStyle="rgba(255,255,240,0.16)";
+  g.beginPath(); g.arc(-0.04,-0.24,0.055,0,TAU); g.fill();
+}
+
+function paintButterfly(g, spreadDeg, shade, px2local, curRot){
+  const S=rad(spreadDeg);
+  const layers = config.butterfly.layerOrder==="hindOverFore"
+    ? ["fore","body","hind"] : ["hind","body","fore"];
+  for(const kind of layers){
+    if(kind==="body"){ paintBody(g,px2local); continue; }
+    const base = kind==="fore"?0:8;
+    const pivot = kind==="fore"?[0.05,-0.10]:[0.06,0.04];
+    const phi = kind==="fore"? S*0.5 : -S*0.55;
+    paintWing(g, base, pivot, phi, 1, kind, shade, px2local, curRot);
+    paintWing(g, base, pivot, phi, -1, kind, shade, px2local, curRot);
+  }
+}
+
+function drawButterflyWorld(g, P, tsec, cosR, sinR, sX, sY, sScale){
+  const B=config.butterfly, F=config.flight, L=config.life;
+  const c=P.c, r=P.r;
+  const cf=1-r*r;
+  let size = B.scale * (1 - B.shrink + B.shrink*cf) * config.wing.scale;
+  if(B.overlapGuard) size = Math.min(size, 0.82*tiling.rinTan*cf*sScale/1.15);
+  size = Math.max(size, 2.5);
+
+  let ux=0, uy=-1;
+  if(r>1e-4){ ux=c[0]/r; uy=c[1]/r; }
+  let px=c[0], py=c[1];
+  if(F.enabled && F.displacement>0.01){
+    const cyc=TAU*tsec/Math.max(1,F.loopDuration);
+    const w1=Math.sin(cyc+P.idx*1.7), w2=Math.cos(cyc*0.5+P.idx*2.3);
+    const d=(F.displacement/sScale)*Math.max(0.25,cf);
+    px+=ux*w1*d - uy*w2*d*0.5;
+    py+=uy*w1*d + ux*w2*d*0.5;
+  }
+
+  /* 生命周期：出现—滞留—隐退—重生（重生位置逐周期游移） */
+  let lifeA = 1;
+  if(L.enabled && L.cycle>0.5){
+    const bHash = prand((P.idx||0)*3.77 + P.depth*8.13);
+    const ph = (tsec/L.cycle + bHash) % 1;
+    lifeA = sstep(0, L.fadeIn/L.cycle, ph) * (1 - sstep(1 - L.fadeOut/L.cycle, 1, ph));
+    if(L.wander>0.01){
+      const cIdx = Math.floor(tsec/L.cycle + bHash);
+      const rr = Math.hypot(px,py);
+      let wx = px + (prand((P.idx||0)*13.7 + cIdx*7.31 + 1.3)-0.5) * L.wander/sX;
+      let wy = py + (prand((P.idx||0)*5.11 + cIdx*9.77 + 2.9)-0.5) * L.wander/sY;
+      const wr = Math.hypot(wx,wy);
+      if(wr>0.93){ wx*=0.93/wr; wy*=0.93/wr; }   // 留在屏幕/圆盘内
+      px=wx; py=wy;
+    }
+  }
+
+  /* 单位圆盘坐标 → 屏幕像素坐标（矩形屏各向拉伸 / 圆盘等比） */
+  const sx=cx0 + sX*(px*cosR - py*sinR);
+  const sy=cy0 + sY*(px*sinR + py*cosR);
+
+  let alpha=B.opacity*(1-cf*0.12);
+  if(F.enabled){
+    const cyc=TAU*tsec/Math.max(1,F.loopDuration);
+    alpha *= 1 - F.opacity*0.5 + F.opacity*(0.5+0.5*Math.sin(cyc+P.idx*1.7));
+    alpha *= clamp((tsec - F.spawn*P.idx/Math.max(1,tiling.total))/0.8, 0, 1);
+  }
+  alpha *= lifeA;
+  if(alpha<=0.01) return;
+  g.globalAlpha = clamp(alpha,0.05,1);
+
+  const globalRot=Math.atan2(sinR,cosR);
+  let rot0=Math.atan2(c[1],c[0]);
+  if(r<0.02) rot0=-Math.PI/2;
+  const rot = rot0 + Math.PI/2 + (P.depth%2?Math.PI:0) + rad(B.angle) + globalRot;
+  const mir = B.mirror !== (B.altMirror && ((P.depth + (P.idx||0))%2===0));
+
+  const flap = (F.enabled? F.flapAmp*Math.sin(TAU*tsec/Math.max(1,F.loopDuration)*8 + P.idx*1.7) : 0);
+  const spread = clamp(B.spread*(1+flap), 0, 70);
+  const shade = (prand((P.idx||0)*7.31 + P.depth*3.17)-0.5)*2*config.color.variation;
+
+  g.save();
+  g.translate(sx,sy);
+  g.rotate(rot);
+  g.scale(size*(mir?-1:1), size);
+  paintButterfly(g, spread, shade, 1/size, rot);
+  g.restore();
+  g.globalAlpha = 1;
+}
+
+function resize(){
+  if(!cv) return;
+  const sw=stage.clientWidth, sh=stage.clientHeight;
+  dpr=Math.min(window.devicePixelRatio||1, 2);
+  W=sw; H=sh;
+  cv.width=Math.round(sw*dpr); cv.height=Math.round(sh*dpr);
+  cv.style.width=sw+"px"; cv.style.height=sh+"px";
+  diskR=Math.min(sw,sh)*0.46*config.scene.boundaryRadius;
+}
+
+function frame(ms){
+  if(startT<0) startT=ms;
+  const dt=(ms-startT)/1000;
+  if(config.flight.enabled) tsecHold += dt - lastDt;
+  lastDt = dt;
+  const t = tsecHold * (config.flight.speed || 1);
+  resize();
+  const g=ctx;
+  g.setTransform(dpr,0,0,dpr,0,0);
+  g.fillStyle=config.scene.bg;
+  g.fillRect(0,0,W,H);
+  const bgR = (config.screen.shape==="rect")
+    ? Math.max(W*config.screen.rectW, H*config.screen.rectH)/200*1.2
+    : diskR*1.35;
+  const bg=g.createRadialGradient(W/2,H/2,0,W/2,H/2,bgR);
+  bg.addColorStop(0,"rgba(255,250,230,0.05)");
+  bg.addColorStop(1,"rgba(0,0,0,0)");
+  g.fillStyle=bg; g.fillRect(0,0,W,H);
+
+  cx0=W/2; cy0=H/2;
+  /* 屏幕形状：矩形（各向拉伸填充，尺寸可调）或圆盘（等比圆极限） */
+  const isRect = config.screen.shape==="rect";
+  const sX = isRect ? W*config.screen.rectW/200 : diskR;
+  const sY = isRect ? H*config.screen.rectH/200 : diskR;
+  const sScale = Math.min(sX,sY);
+
+  g.save();
+  g.translate(cx0,cy0);
+  const globalRot = rad(config.scene.rotation) + (config.flight.spin? t*rad(4):0);
+  g.rotate(globalRot);
+  g.scale(sX,sY);
+
+  /* 屏幕边界 */
+  const lw = 2.2/sScale;
+  if(isRect){
+    g.lineWidth=lw; g.strokeStyle="rgba(235,225,200,0.85)";
+    g.strokeRect(-1,-1,2,2);
+    g.lineWidth=lw*2.2; g.strokeStyle="rgba(235,225,200,0.10)";
+    g.strokeRect(-1.004,-1.004,2.008,2.008);
+  }else{
+    g.beginPath(); g.arc(0,0,1,0,TAU);
+    g.lineWidth=lw; g.strokeStyle="rgba(235,225,200,0.85)"; g.stroke();
+    g.beginPath(); g.arc(0,0,1.008,0,TAU);
+    g.lineWidth=5/sScale; g.strokeStyle="rgba(235,225,200,0.10)"; g.stroke();
+  }
+
+  /* 双曲测地线网格（裁剪在屏幕边界内） */
+  if(config.scene.geodesics && geoPath){
+    g.save();
+    if(isRect) g.rect(-1,-1,2,2); else g.beginPath(), g.arc(0,0,1,0,TAU);
+    g.clip();
+    g.lineWidth=0.9/sScale;
+    g.strokeStyle="rgba(220,210,180,0.13)";
+    g.stroke(geoPath);
+    g.restore();
+  }
+  g.restore();
+
+  /* 蝴蝶：屏幕空间绘制，由外向内（内层大个体置顶） */
+  const cosR=Math.cos(globalRot), sinR=Math.sin(globalRot);
+  const desc=[...tiling.polys].sort((a,b)=>b.r-a.r);
+  for(const P of desc){ if(P.bf) drawButterflyWorld(g,P,t,cosR,sinR,sX,sY,sScale); }
+
+  requestAnimationFrame(frame);
+}
+let tsecHold=0, lastDt=0;
+
+/* ============================ 控制面板 ============================ */
+let panel=null;
+function el(tag,cls,parent){ const e=document.createElement(tag); if(cls)e.className=cls; if(parent)parent.appendChild(e); return e; }
+function group(title,open=true){
+  const gd=el("div","group"+(open?"":" closed"),panel);
+  const h=el("h3",null,gd); h.textContent=title;
+  h.onclick=()=>gd.classList.toggle("closed");
+  return el("div","body",gd);
+}
+function addRange(parent,label,min,max,step,get,set,fmt){
+  const row=el("div","row",parent);
+  el("label",null,row).textContent=label;
+  const inp=el("input",null,row); inp.type="range"; inp.min=min; inp.max=max; inp.step=step; inp.value=get();
+  const val=el("span","val",row);
+  const show=()=>val.textContent = fmt? fmt(get()) : (+get()).toFixed(step<1?2:0);
+  inp.oninput=()=>{ set(parseFloat(inp.value)); show(); };
+  show();
+  inp.refresh=()=>{ inp.value=get(); show(); };
+  sliderRegistry.push(inp);
+  return inp;
+}
+const sliderRegistry=[];
+function addToggle(parent,label,get,set){
+  const row=el("div","row",parent);
+  el("label",null,row).textContent=label;
+  const sel=el("select",null,row);
+  sel.innerHTML='<option value="1">开</option><option value="0">关</option>';
+  sel.value=get()?"1":"0";
+  sel.onchange=()=>set(sel.value==="1");
+  return sel;
+}
+function addSelect(parent,label,opts,get,set){
+  const row=el("div","row",parent);
+  el("label",null,row).textContent=label;
+  const sel=el("select",null,row);
+  for(const [v,t] of opts){ const o=el("option",null,sel); o.value=v; o.textContent=t; }
+  sel.value=get();
+  sel.onchange=()=>set(sel.value);
+  return sel;
+}
+function addColor(parent,label,get,set){
+  const row=el("div","row",parent);
+  el("label",null,row).textContent=label;
+  const inp=el("input",null,row); inp.type="color"; inp.value=get();
+  inp.oninput=()=>set(inp.value);
+  return inp;
+}
+const NODE_LABELS = i => (i<8? "前翅"+(i+1) : "后翅"+(i-7));
+
+function renderStops(container){
+  container.innerHTML="";
+  config.color.stops.forEach((st,i)=>{
+    const row=el("div","stoprow",container);
+    el("span","idx",row).textContent=i+1;
+    const t=el("input",null,row); t.type="range"; t.min=0;t.max=1;t.step=0.01;t.value=st.t; t.title="渐变位置 t";
+    const col=el("input",null,row); col.type="color"; col.value=st.color;
+    const a=el("input",null,row); a.type="range"; a.min=0;a.max=1;a.step=0.01;a.value=st.alpha; a.title="透明度";
+    const sync=()=>{ st.t=+t.value; st.color=col.value; st.alpha=+a.value;
+      t.style.flex="2"; };
+    t.oninput=sync; col.oninput=sync; a.oninput=sync;
+    const del=el("button","btn",row); del.textContent="✕"; del.style.padding="1px 6px";
+    del.onclick=()=>{ if(config.color.stops.length<=4) return;
+      config.color.stops.splice(i,1); renderStops(container); };
+  });
+  const add=el("button","btn",container); add.textContent="＋ 色标（保持 ≥4 段）";
+  add.onclick=()=>{
+    const n=config.color.stops.length;
+    config.color.stops.push({t:(n>=1? config.color.stops[n-1].t+0.001:1),color:"#cccccc",alpha:1});
+    config.color.stops.sort((a,b)=>a.t-b.t);
+    renderStops(container);
+  };
+}
+
+function initPanel(){
+  panel=document.getElementById("panel");
+
+  /* —— 场景与几何 —— */
+  let g1=group("场景与几何（圆极限）");
+  addRange(g1,"蝴蝶数量",8,160,1,()=>config.scene.count,v=>{config.scene.count=v;rebuildTiling();});
+  addRange(g1,"对称群 p",3,12,1,()=>config.scene.p,v=>{config.scene.p=v;rebuildTiling();});
+  addRange(g1,"对称群 q",3,12,1,()=>config.scene.q,v=>{config.scene.q=v;rebuildTiling();});
+  addRange(g1,"迭代深度",3,9,1,()=>config.scene.depth,v=>{config.scene.depth=v;rebuildTiling();});
+  addRange(g1,"旋转角度",0,360,1,()=>config.scene.rotation,v=>config.scene.rotation=v);
+  addRange(g1,"边界曲率半径",0.5,1.35,0.01,()=>config.scene.boundaryRadius,v=>config.scene.boundaryRadius=v);
+  addToggle(g1,"测地线网格",()=>config.scene.geodesics,v=>config.scene.geodesics=v);
+  addToggle(g1,"整体缓转",()=>config.flight.spin,v=>config.flight.spin=v);
+  addColor(g1,"背景色",()=>config.scene.bg,v=>config.scene.bg=v);
+
+  /* —— 屏幕形状与尺寸 —— */
+  let g1b=group("屏幕形状与尺寸");
+  addSelect(g1b,"屏幕形状",[["rect","矩形（可调尺寸）"],["disk","圆盘（圆极限）"]],
+    ()=>config.screen.shape,v=>config.screen.shape=v);
+  addRange(g1b,"矩形宽度",40,100,1,()=>config.screen.rectW,v=>config.screen.rectW=v,v=>v+"%");
+  addRange(g1b,"矩形高度",40,100,1,()=>config.screen.rectH,v=>config.screen.rectH=v,v=>v+"%");
+
+  /* —— 蝴蝶 —— */
+  let g2=group("蝴蝶");
+  addRange(g2,"蝴蝶大小",16,80,1,()=>config.butterfly.scale,v=>config.butterfly.scale=v,
+    v=>v+"px（≈"+(v*2.1)+"px 翼展）");
+  addRange(g2,"透视收缩",0,1,0.01,()=>config.butterfly.shrink,v=>config.butterfly.shrink=v);
+  addRange(g2,"翅膀展开角",0,50,1,()=>config.butterfly.spread,v=>config.butterfly.spread=v,v=>v+"°");
+  addRange(g2,"姿态角",-45,45,1,()=>config.butterfly.angle,v=>config.butterfly.angle=v,v=>v+"°");
+  addToggle(g2,"镜像翻转",()=>config.butterfly.mirror,v=>config.butterfly.mirror=v);
+  addToggle(g2,"交替镜像",()=>config.butterfly.altMirror,v=>config.butterfly.altMirror=v);
+  addSelect(g2,"层叠顺序",[["foreOverHind","前翅压后翅"],["hindOverFore","后翅压前翅"]],
+    ()=>config.butterfly.layerOrder,v=>config.butterfly.layerOrder=v);
+  addToggle(g2,"防重叠限幅",()=>config.butterfly.overlapGuard,v=>config.butterfly.overlapGuard=v);
+  addRange(g2,"不透明度",0.3,1,0.01,()=>config.butterfly.opacity,v=>config.butterfly.opacity=v);
+
+  /* —— 翅膀形态 —— */
+  let g3=group("翅膀形态 · 纹理 · 光影");
+  addRange(g3,"翅膀缩放",0.6,1.5,0.01,()=>config.wing.scale,v=>config.wing.scale=v);
+  addRange(g3,"描边宽度",0,4,0.1,()=>config.stroke.width,v=>config.stroke.width=v);
+  addToggle(g3,"脉络显示",()=>config.vein.show,v=>config.vein.show=v);
+  addRange(g3,"脉络粗细",0.3,3,0.05,()=>config.vein.width,v=>config.vein.width=v);
+  addRange(g3,"脉络透明度",0,1,0.01,()=>config.vein.opacity,v=>config.vein.opacity=v);
+  addRange(g3,"纹理密度",0,1,0.01,()=>config.texture.density,v=>config.texture.density=v);
+  addRange(g3,"斑点大小",0.01,0.12,0.001,()=>config.texture.spot,v=>config.texture.spot=v,v=>v.toFixed(3));
+  addRange(g3,"光影角度",0,360,1,()=>config.light.angle,v=>config.light.angle=v,v=>v+"°");
+  addRange(g3,"光影强度",0,1,0.01,()=>config.light.strength,v=>config.light.strength=v);
+
+  /* —— 色彩 —— */
+  let g4=group("色彩方案 · 多段渐变");
+  addSelect(g4,"配色方案",Object.entries(SCHEMES).map(([k,s])=>[k,s.name]),
+    ()=>config.color.scheme,v=>{
+      config.color.scheme=v;
+      config.color.stops=SCHEMES[v].stops.map(s=>({...s}));
+      renderStops(stopsBox);
+    });
+  const stopsBox=el("div",null,g4);
+  renderStops(stopsBox);
+  addRange(g4,"正反色差(色相)",-60,60,1,()=>config.color.backHueShift,v=>config.color.backHueShift=v,v=>v+"°");
+  addRange(g4,"反面明度",0.6,1.2,0.01,()=>config.color.backBright,v=>config.color.backBright=v);
+  addRange(g4,"个体差异",0,1,0.01,()=>config.color.variation,v=>config.color.variation=v);
+
+  /* —— 飞行动画 —— */
+  let g5=group("飞行动画");
+  addToggle(g5,"启用飞行",()=>config.flight.enabled,v=>config.flight.enabled=v);  addRange(g5,"飞行速度",0.2,3,0.01,()=>config.flight.speed,v=>config.flight.speed=v);
+  addRange(g5,"位移范围",0,20,0.5,()=>config.flight.displacement,v=>config.flight.displacement=v,v=>v+"px");
+  addRange(g5,"透明度波动",0,0.6,0.01,()=>config.flight.opacity,v=>config.flight.opacity=v);
+  addRange(g5,"扇翅幅度",0,0.8,0.01,()=>config.flight.flapAmp,v=>config.flight.flapAmp=v);
+  addRange(g5,"循环时长",4,24,0.5,()=>config.flight.loopDuration,v=>config.flight.loopDuration=v,v=>v+"s");
+  addRange(g5,"出现节奏",0,4,0.1,()=>config.flight.spawn,v=>config.flight.spawn=v,v=>v+"s");
+
+  /* —— 生命周期：出现—隐退 — */
+  let g5b=group("生命周期（出现/隐退/重生）");
+  addToggle(g5b,"启用生命周期",()=>config.life.enabled,v=>config.life.enabled=v);
+  addRange(g5b,"周期时长",6,30,0.5,()=>config.life.cycle,v=>config.life.cycle=v,v=>v+"s");
+  addRange(g5b,"淡入时长",0,5,0.1,()=>config.life.fadeIn,v=>config.life.fadeIn=v,v=>v+"s");
+  addRange(g5b,"隐退时长",0,5,0.1,()=>config.life.fadeOut,v=>config.life.fadeOut=v,v=>v+"s");
+  addRange(g5b,"重生游移",0,30,1,()=>config.life.wander,v=>config.life.wander=v,v=>v+"px");
+
+  /* —— 翅膀节点编辑器 —— */
+  let g6=group("翅膀节点精细编辑（16 控制节点）");
+  const tip=el("div","nodemeta",g6);
+  tip.textContent="在左图点击/拖拽节点选中并移动；下方可逐点输入坐标与切线（贝塞尔平滑）。";
+  const wcv=el("canvas",null,g6); wcv.id="wcv"; wcv.width=280; wcv.height=300;
+  initWingEditor(wcv);
+  const meta=el("div","nodemeta",g6); meta.id="nodeMeta";
+
+  const rowSel=el("div","row",g6);
+  el("label",null,rowSel).textContent="选中节点";
+  const selN=el("select",null,rowSel);
+  for(let i=0;i<16;i++){ const o=el("option",null,selN); o.value=i; o.textContent=NODE_LABELS(i)+" #"+i; }
+  selN.value=editor.selected;
+  selN.onchange=()=>{ editor.select(+selN.value); };
+
+  const sx=addRange(g6,"节点 x",-1.4,1.4,0.01,()=>config.wing.nodes[editor.selected].x,
+    v=>{config.wing.nodes[editor.selected].x=v; editor.draw();}, v=>(+v).toFixed(2));
+  const sy=addRange(g6,"节点 y",-1.4,1.4,0.01,()=>config.wing.nodes[editor.selected].y,
+    v=>{config.wing.nodes[editor.selected].y=v; editor.draw();}, v=>(+v).toFixed(2));
+  const st=addRange(g6,"切线 tangent",0,1.5,0.01,()=>config.wing.nodes[editor.selected].tangent,
+    v=>{config.wing.nodes[editor.selected].tangent=v; editor.draw();}, v=>(+v).toFixed(2));
+  editor.onChange=()=>{ sx.refresh(); sy.refresh(); st.refresh(); selN.value=editor.selected;
+    meta.textContent=`节点 #${editor.selected}（${NODE_LABELS(editor.selected)}）  x=${config.wing.nodes[editor.selected].x.toFixed(2)}  y=${config.wing.nodes[editor.selected].y.toFixed(2)}  tangent=${config.wing.nodes[editor.selected].tangent.toFixed(2)}`;
+  };
+  editor.onChange();
+  const rst=el("button","btn",g6); rst.textContent="重置全部节点";
+  rst.onclick=()=>{ config.wing.nodes=DEFAULT_NODES.map(n=>({...n})); editor.draw(); editor.onChange(); };
+  const rnd=el("button","btn",g6); rnd.textContent="轻微随机扰动";
+  rnd.onclick=()=>{ for(const n of config.wing.nodes){
+      n.x=clamp(n.x+(Math.random()-0.5)*0.08,-1.4,1.4);
+      n.y=clamp(n.y+(Math.random()-0.5)*0.08,-1.4,1.4);
+    } editor.draw(); editor.onChange(); };
+
+  const foot=el("div","footnote",panel);
+  foot.textContent="原理：Poincaré 圆盘 {p,q} 三角群（旋转 2π/p · 顶点旋转 2·2π/q · 边中点半转）BFS 生成镶嵌；蝴蝶置于多边形胞腔中心，沿径向双曲测地线取向、逐层共形收缩，全体置于顶层稳定显示。";
+}
+
+/* -------- 翅膀节点编辑器 -------- */
+const editor = { selected:0, draw:()=>{}, select:()=>{}, onChange:null };
+function initWingEditor(wcv){
+  const g=wcv.getContext("2d");
+  const K=95, OX=52, OY=150;   // 单位→像素
+  const toPx=p=>[OX+p[0]*K, OY+p[1]*K];
+  function drawEditor(){
+    g.clearRect(0,0,wcv.width,wcv.height);
+    g.fillStyle="#0e0e14"; g.fillRect(0,0,wcv.width,wcv.height);
+    /* 中轴 */
+    g.strokeStyle="rgba(255,255,255,0.08)";
+    g.beginPath(); g.moveTo(OX,10); g.lineTo(OX,290); g.stroke();
+    const S=rad(config.butterfly.spread)*0.5;
+    const defs=[["hind",8,[0.06,0.04],-S*1.1,"rgba(80,110,150,0.45)"],
+                ["fore",0,[0.03,-0.10], S,"rgba(200,150,60,0.45)"]];
+    g.save();
+    g.translate(OX,OY); g.scale(K,K);
+    for(const [kind,base,pivot,phi,col] of defs){
+      const {pts,ts}=wingPts(base,pivot,phi,1);
+      const path=smoothPath(pts,ts);
+      g.fillStyle=col; g.fill(path);
+      g.lineWidth=1/K;
+      g.strokeStyle="rgba(230,220,190,0.5)"; g.stroke(path);
+    }
+    g.restore();
+    /* 节点 */
+    for(let i=0;i<16;i++){
+      const nd=config.wing.nodes[i];
+      const [x,y]=toPx([nd.x,nd.y]);
+      const fw=i<8;
+      g.beginPath(); g.arc(x,y,i===editor.selected?6:4,0,TAU);
+      g.fillStyle = i===editor.selected? "#e0a33c" : (fw?"#c8963c":"#5a7a9a");
+      g.fill();
+      if(i===editor.selected){ g.strokeStyle="#fff"; g.lineWidth=1.5; g.stroke(); }
+    }
+  }
+  editor.draw=drawEditor;
+  editor.select=i=>{ editor.selected=i; drawEditor(); if(editor.onChange)editor.onChange(); };
+  let drag=-1;
+  function pick(mx,my){
+    let best=-1,bd=144;
+    for(let i=0;i<16;i++){
+      const nd=config.wing.nodes[i];
+      const [x,y]=toPx([nd.x,nd.y]);
+      const d=(x-mx)**2+(y-my)**2;
+      if(d<bd){bd=d;best=i;}
+    }
+    return best;
+  }
+  wcv.addEventListener("pointerdown",e=>{
+    const r=wcv.getBoundingClientRect();
+    const mx=e.clientX-r.left, my=e.clientY-r.top;
+    drag=pick(mx,my);
+    if(drag>=0) editor.select(drag);
+    wcv.setPointerCapture(e.pointerId);
+  });
+  wcv.addEventListener("pointermove",e=>{
+    if(drag<0) return;
+    const r=wcv.getBoundingClientRect();
+    const nd=config.wing.nodes[drag];
+    nd.x=clamp((e.clientX-r.left-OX)/K,-1.4,1.4);
+    nd.y=clamp((e.clientY-r.top-OY)/K,-1.4,1.4);
+    drawEditor();
+    if(editor.onChange)editor.onChange();
+  });
+  wcv.addEventListener("pointerup",()=>drag=-1);
+  drawEditor();
+}
+
+/* ============================ 启动 ============================ */
+function init(){
+  /* 默认蝴蝶大小：≥34px 且 ≥ 屏幕短边 2%（翼展约 2.1 倍，占屏 4%+） */
+  config.butterfly.scale = Math.max(34, Math.round(Math.min(window.innerWidth-324, window.innerHeight)*0.02));
+  resize();
+  rebuildTiling();
+  initPanel();
+  requestAnimationFrame(frame);
+}
+if (typeof window!=="undefined" && typeof document!=="undefined" && document.getElementById) {
+  if(document.readyState==="loading") window.addEventListener("DOMContentLoaded", init);
+  else init();
+}
+if (typeof module!=="undefined" && module.exports) {
+  module.exports = { config, buildTiling, applyM, mm, orthCircle, hmid, smoothPath, rotationM, rotAboutM, halfTurnM, phiM };
+}
+</script>
+</body>
+</html>
